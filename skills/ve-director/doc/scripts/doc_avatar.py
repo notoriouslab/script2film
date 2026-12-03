@@ -366,20 +366,21 @@ def side_visible(cx, pos):
     return min(1.0, (cx if pos == "right" else 1 - cx) + FACE_R)
 
 
-def peek_geometry(face, pos, w=1920, h=1080):
-    """Where a peek rests when fully out: {x, y, w, h} of the panel box and the slide (dx, dy) it comes in from."""
+def peek_geometry(face, pos, w=1920, h=1080, more=0.0):
+    """Where a peek rests when fully out: {x, y, w, h} of the panel box and the slide (dx, dy) it comes in from.
+    more: extra share of the panel shown (0.2 = a fifth more of its width or height), capped at the whole panel."""
     aspect = face["h"] / face["w"]
     if pos in ("left", "right"):
         qw = round(0.42 * h)
         qh = round(qw * aspect)
-        vis = side_visible(face["cx"], pos) * qw
+        vis = min(1.0, side_visible(face["cx"], pos) + more) * qw
         x = w - vis if pos == "right" else vis - qw
         return {"x": round(x), "y": round(0.2 * h), "w": qw, "h": qh, "dx": round(qw * 1.1) * (1 if pos == "right" else -1), "dy": 0}
     if pos in ("lower-left", "lower-right"):
         qw = round(0.34 * h)
         qh = round(qw * aspect)
         x = EDGE if pos == "lower-left" else w - EDGE - qw
-        return {"x": x, "y": round(h - lower_visible(face["cy"]) * qh), "w": qw, "h": qh, "dx": 0, "dy": qh}
+        return {"x": x, "y": round(h - min(1.0, lower_visible(face["cy"]) + more) * qh), "w": qw, "h": qh, "dx": 0, "dy": qh}
     raise ValueError(pos)
 
 
@@ -450,7 +451,7 @@ def resolve(doc, beats, faces, phrase_time):
         hold = float(m.get("hold", HOLD[m["show"]]))
         dur = (PANEL_IN + hold + PANEL_OUT) if m["show"] == "panel" else (PEEK_IN + hold + PEEK_OUT)
         ev.append({"t": round(t, 3), "kind": m["show"], "face": m["face"], "pos": m.get("pos", "center"),
-                   "end": round(t + dur, 3)})
+                   "end": round(t + dur, 3), "more": float(m.get("more", av.get("peek_more", 0)))})
     if badge:
         panels = [e for e in ev if e["kind"] == "panel"]
         start = by_id[badge["from"]]["start"] if badge.get("from") else (panels[0]["end"] if panels else 0.0)
@@ -575,7 +576,7 @@ def avatar_markup(events, faces, mode="shell", w=1920, h=1080, mouth=None):
         t = e["t"]
         if e["kind"] in ("panel", "peek"):
             f = faces[e["face"]]
-            g = panel_geometry(f, e["pos"], w, h) if e["kind"] == "panel" else peek_geometry(f, e["pos"], w, h)
+            g = panel_geometry(f, e["pos"], w, h) if e["kind"] == "panel" else peek_geometry(f, e["pos"], w, h, e.get("more", 0))
             inner = (f'<div class="av-mouth" style="background-image:url(avatar/{f["open"]})"></div>'
                      if mouth and f.get("open") else "")
             dom.append(f'<div id="av{i}" class="av av-card" style="left:{g["x"]}px;top:{g["y"]}px;width:{g["w"]}px;'

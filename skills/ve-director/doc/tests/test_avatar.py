@@ -98,6 +98,15 @@ def test_geometry_side_peek_depth_follows_the_face():
     assert g["dx"] < 0 < A.peek_geometry(FACE, "right")["dx"]
 
 
+def test_geometry_peek_more_shows_more_up_to_the_whole_panel():
+    g = A.peek_geometry({**FACE, "cx": 0.45}, "right", more=0.2)
+    assert abs((1920 - g["x"]) / g["w"] - 0.89) < 0.01
+    g = A.peek_geometry({**FACE, "cy": 0.40}, "lower-right", more=0.1)
+    assert abs((1080 - g["y"]) / g["h"] - 0.9) < 0.01
+    g = A.peek_geometry({**FACE, "cx": 0.45}, "right", more=0.9)
+    assert g["x"] == 1920 - g["w"]
+
+
 def test_geometry_panel_above_the_mist():
     for pos in ("left", "center", "right"):
         g = A.panel_geometry(FACE, pos)

@@ -70,7 +70,8 @@ question, "click the link", hello and goodbye). One avatar on screen at a time; 
 - `show`: `panel` (the whole panel slides in tilted; at most two per film), `peek` (peeks in from `left` / `right` /
   `lower-left` / `lower-right` and goes back; how far is worked out from the face, so the face is always in), `badge`
   (flips the corner badge to this face). `at` is a phrase in that beat's narration; `hold` seconds on screen (panel 1.8,
-  peek 1.4).
+  peek 1.4). A peek shows only as much as keeps the face in; `more` on a moment (or `avatar.peek_more` for the film)
+  shows that extra share of the panel (0.2 = a fifth more), up to the whole panel.
 - `badge` is optional: a round badge kept in a corner (`upper-left`, `upper-right`, `lower-left`, `lower-right`), from
   beat `from` (default: when the first panel docks into it). It hides while a panel or a peek is up. The badge shows the
   face only, so a hand gesture is cut off: flip it between faces whose expression differs (a laugh and a thumbs-up
@@ -190,6 +191,7 @@ shorter than its new window is slowed down (`max_stretch`, default 1.2×, at mos
   "palette": "出埃及與曠野",                                         // optional, collage only: an era palette from doc_themes.PALETTES
   "collage_color": true,                                            // optional, collage only: colour paper collage (the VE cut-outs keep muted natural colours; implies photo_color)
   "photo_color": true,                                              // optional: photos, paintings and drawn charts keep their colours (collage greys them by default)
+  "label_size": 72,                                                 // optional: px of the label's main line on every code shot (default 50)
   "voice": {"ref_wav": "refs/x.wav", "ref_text": "refs/x.txt", "seed": 11, "tail_fade": 0.08},   // tail_fade optional: fade-out on each line end
   "gaps": {"default": 0.32, "after": {"6": 0.9, "7": 1.6}},        // pause after line n (seconds)
   "end_hold": 1.0,                                                  // optional: seconds of picture after the last word (default 1.0)

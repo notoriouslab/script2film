@@ -675,6 +675,8 @@ def build(P, doc, b, spec, theme, out_root=None):
     th = code_theme(theme, doc.get("palette"), doc.get("rise"))
     if doc.get("photo_color") or doc.get("collage_color"):   # keep photos, paintings and drawn charts in their own colours (collage greys them by default)
         th["css"] += PHOTO_COLOR_CSS
+    if doc.get("label_size"):   # px of the label's main line (template default 50), for a film whose labels read small
+        th["css"] += f"\n#label .main {{ font-size: {int(doc['label_size'])}px; }}\n"
     d = round(b["duration"] + TAIL, 2)
     out = (Path(out_root) if out_root else P / f"code_{theme}") / b["id"]
     (out / "fonts").mkdir(parents=True, exist_ok=True)
