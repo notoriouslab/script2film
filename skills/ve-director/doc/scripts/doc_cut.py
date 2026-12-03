@@ -687,6 +687,10 @@ def bgm(P, doc, total, beats=()):
         sys.exit(msg)
     src, out = (P / b["src"]).resolve(), P / "bgm" / "bgm.wav"
     out.parent.mkdir(exist_ok=True)
+    have = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)],
+                                capture_output=True, text=True, check=True).stdout.strip())
+    if have < total - 0.5:   # the bed is not looped: a short one leaves the rest of the film without music (2026-12-03)
+        sys.exit(f"✗ bgm {src.name} is {have:.0f} s, the film is {total:.0f} s: join tracks (ffmpeg acrossfade) into one long enough")
     err = subprocess.run(["ffmpeg", "-nostats", "-t", f"{total:.1f}", "-i", str(src), "-af", "ebur128", "-f", "null", "-"],
                          capture_output=True, text=True).stderr
     gain = max(-60.0, min(float(b.get("lufs", -40.0)), -10.0)) - float(err.rsplit("I:", 1)[1].split("LUFS")[0])

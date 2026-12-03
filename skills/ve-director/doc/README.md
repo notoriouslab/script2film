@@ -161,7 +161,7 @@ changed lines, once the user has approved the edited script; `doc_align.py --ret
 TalkingPhoto High Quality renders at most 1 minute (at least 10 s): `doc_host.py split` cuts `tts/voice.wav` into parts in
 the pauses between lines, `tools/tp/tp_host.py` uploads, renders and downloads them to `host/parts/partK.mp4`,
 and `join` builds `host/tp_host.mp4` on the subtitle timeline. Point `clip` / `pip` at `host/tp_host.mp4`.
-`"bgm": {"src", "lufs", "credit"}` puts a music bed on its own track in `plan.json` and mixes it into the `--render` film (-40 LUFS by default; faded in and out); put the credit line in the post (CC BY). A livelier bed
+`"bgm": {"src", "lufs", "credit"}` puts a music bed on its own track in `plan.json` and mixes it into the `--render` film (-40 LUFS by default; faded in and out); the bed is not looped, so a track shorter than the film stops the cut: join tracks first (`ffmpeg -i a -i b -filter_complex "[0][1]acrossfade=d=4:c1=tri:c2=tri" bed.wav`); put the credit line in the post (CC BY). A livelier bed
 (tutorials): `"duck"` (0-12 dB) lowers it while the narration speaks, `"lift"` [beat ids] lets it
 back up under titles, demos and the close (pauses are too short to lift it on their own), `"drops"` [beat ids] stops it
 for `"drop_s"` (1-4 s, default 2.5) from the start of a question or key claim. `"lufs"` is the bed before ducking.
