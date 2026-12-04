@@ -78,7 +78,8 @@ def main():
     rt.add_argument("video_id")
     rt.add_argument("--days", type=int, default=365)
     a = ap.parse_args()
-    a.days = max(1, min(a.days, 3650))
+    if a.cmd != "auth":   # auth has no --days
+        a.days = max(1, min(a.days, 3650))
     if a.cmd == "report":
         a.top = max(1, min(a.top, 50))   # videos.list takes at most 50 IDs
 
