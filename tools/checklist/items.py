@@ -212,7 +212,34 @@ def _inventory(c):
     inv = inventory.run(c["ep"], write=c.get("write", True))
     targets = ((c["series"] or {}).get("checklist") or {}).get("targets") or {}
     over = inventory.over_targets(inv, targets)
-    return [("inventory (report only)", True, inventory.summary(inv) + ("; over target: " + ", ".join(over) if over else ""))]
+    return [("inventory (report only)", True, inventory.summary(inv) + ("; over target: " + ", ".join(over) if over else "")),
+            ("your asset layer (report only)", True, asset_layer(c["environ"]))]
+
+
+MEDIA = {"video": {".mp4", ".mov", ".webm", ".mkv"}, "audio": {".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg"},
+         "image": {".png", ".jpg", ".jpeg", ".webp", ".gif"}, "font": {".ttf", ".otf", ".ttc"}}
+
+
+def asset_layer(environ):
+    """使用者素材層（S2F_ASSETS_LOCAL）每個子資料夾有幾個影片／音檔／圖／字型：盤點時連同工具箱一起看，自己收的素材才不會被忘掉。"""
+    loc = environ.get("S2F_ASSETS_LOCAL")
+    if not loc:
+        return "S2F_ASSETS_LOCAL not set"
+    root = Path(loc).expanduser()
+    if not root.is_dir():
+        return f"{root} is not a folder"
+    parts = []
+    for d in sorted(x for x in root.iterdir() if x.is_dir() and not x.name.startswith(".")):
+        n = {}
+        for f in d.rglob("*"):
+            kind = next((k for k, ext in MEDIA.items() if f.suffix.lower() in ext), None)
+            if kind and f.is_file() and not any(s.startswith(".") for s in f.relative_to(d).parts):
+                n[kind] = n.get(kind, 0) + 1
+        if n:
+            parts.append(f"{d.name} " + ", ".join(f"{v} {k}" for k, v in sorted(n.items())))
+    if not parts:
+        return f"{root}: no media files"
+    return "; ".join(parts) + f" (in {root}" + (", list: README.md)" if (root / "README.md").exists() else ")")
 
 
 RETIME = "time it again"   # _blank_lead says this when beats.json is stale; _lead_estimate then falls back to the estimate

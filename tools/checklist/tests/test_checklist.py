@@ -501,3 +501,23 @@ def test_caption_files_follow_the_cut_whose_captions_are_newest(tmp_path):
     os.utime(ep / "cut_x/subtitles_zh.srt", (t + 500, t + 500))        # … but its caption file was just written (--captions-only)
     assert items.caption_files(ep)[0][1].parent.name == "cut_x"
     assert subs_row(ep, {"name": "s", "subs": "zh"})[1:] == (True, "subs.burn not set: not checked")   # 寫壞的 subs 不當掉
+
+
+def test_asset_layer_counts_media_per_folder(tmp_path):
+    (tmp_path / "broll" / "pack").mkdir(parents=True)
+    for n in ("a.mp4", "b.MOV", "list.jsonl"):
+        (tmp_path / "broll" / "pack" / n).write_text("x")
+    (tmp_path / "music").mkdir()
+    (tmp_path / "music" / "a.m4a").write_text("x")
+    (tmp_path / "music" / ".cache").mkdir()
+    (tmp_path / "music" / ".cache" / "b.wav").write_text("x")
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "README.md").write_text("x")
+    out = items.asset_layer({"S2F_ASSETS_LOCAL": str(tmp_path)})
+    assert out.startswith("broll 2 video; music 1 audio (in ") and out.endswith(", list: README.md)")
+    assert "empty" not in out
+
+
+def test_asset_layer_unset_or_missing(tmp_path):
+    assert items.asset_layer({}) == "S2F_ASSETS_LOCAL not set"
+    assert "is not a folder" in items.asset_layer({"S2F_ASSETS_LOCAL": str(tmp_path / "nope")})

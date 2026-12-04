@@ -30,7 +30,7 @@ python3 tools/checklist/checklist.py answer <集資料夾> <題目代號> "<這�
 | `env-dirs` | `S2F_QWEN_TTS_DIR`（資料夾）、`S2F_WHISPER_CPP_MODEL`（轉錄模型檔）要設而且在；`S2F_ASSETS_LOCAL`（使用者素材層）選用，沒設照樣通過、只用內附素材，有設就要資料夾在。值可以寫在 `~/.config/script2film/config.json`（不必每次 export）；`python3 tools/config/s2f_config.py --show` 看現在的值與來源 | 通則 | start | 否 |
 | `lexicon` | 讀音表（`tools/tts/lexicon.json`）載得進來、規則沒有重複或空的 | 通則 | start | 否 |
 | `voice-ref` `triggers` `facts` `no-dash` | 參考音、稿面觸發字、事實清單、旁白沒有破折號 | 格式（解說長片） | start | 否 |
-| `inventory` | 素材盤點（`tools/qa/inventory.py`）：連續純字卡秒數、同一支背景秒數、照片／VE／字卡比例。**只印不擋** | 格式（解說長片） | start | 否 |
+| `inventory` | 素材盤點（`tools/qa/inventory.py`）：連續純字卡秒數、同一支背景秒數、照片／VE／字卡比例。**只印不擋**；另印一行使用者素材層（`S2F_ASSETS_LOCAL`）每個子資料夾的影片、音檔、圖、字型數，盤點時連同工具箱一起看 | 格式（解說長片） | start | 否 |
 | `answers` | 逐條作答：這一段的題目（出片段含開工段的）每題都答了，而且答案是對著現在的旁白寫的 | 通則＋系列 | start、release | 否 |
 | `asr-keys` | 雲端轉錄的金鑰（只提示，不擋） | 格式（解說長片） | start | 否 |
 | `series` `font` | 系列設定讀得到、字型檔在 | 系列 | start | 否 |

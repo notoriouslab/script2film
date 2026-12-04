@@ -5,7 +5,7 @@
    "ask": "Which beats use generated pictures? Do any of them carry a place name, or come while the narration is talking about a real place?",
    "source": "skills/ve-director/doc/formats/vox-host/FORMAT.md:133"},
   {"id": "inventory-read", "stage": ["start"], "format": "doc",
-   "ask": "What are the three inventory numbers (longest run of plain cards, most time on one background video, the shares)? Are any over the series targets, and if so, why?",
+   "ask": "What are the three inventory numbers (longest run of plain cards, most time on one background video, the shares)? Are any over the series targets, and if so, why? For the dry stretches, which toolbox items and which of your own asset layer's clips, motion or music (the checklist lists what it holds) did you consider?",
    "source": "skills/ve-director/doc/formats/vox-host/FORMAT.md:190"},
   {"id": "listen-names", "stage": ["release"],
    "ask": "Have you listened to this episode's proper names, book names and unit names? Did you add the mispronounced words you newly heard to the pronunciation table? Should any of this episode's own pronunciation changes move up into the table?",
