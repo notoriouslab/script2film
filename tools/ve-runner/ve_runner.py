@@ -1199,6 +1199,17 @@ class VE:
 # ---------------------------------------------------------------- orchestration
 
 
+def save_tag(run_dir: Path, kind: str, n: int) -> str:
+    """prefix for an image prompt whose picked frame is saved in My AI Images (an actor master, or a Save: master shot).
+    The library names an item after the first ~60 characters of its prompt, and save_to_library finds it by that
+    name and creation time: two saves of one prompt (a re-run, the same master in two films) share a name, so the
+    lookup leans on the clock alone. The tag makes the name unique per run and per image. Tested 2026-12-05 (3 tagged vs 3
+    untagged photorealistic frames, one prompt): no tag drawn into the frame, three distinct library names. Shots
+    that are not saved keep their prompt as written."""
+    stamp = re.sub(r"\D", "", run_dir.name)[-10:]   # MMDDhhmmss of the run folder
+    return f"R{stamp} {kind}{n} - "
+
+
 def new_run_dir(base: Path, prefix: str = "") -> Path:
     """base/<prefix><timestamp>/ for one run; base defaults to tools/ve-runner/runs, --run-dir puts it in the film's folder."""
     run_dir = base / time.strftime(f"{prefix}%Y%m%d_%H%M%S")
@@ -1283,8 +1294,9 @@ def _run(args, run_dir: Path):
                 sys.exit(f"{name} is cast but the run sheet has only {len(rs.actors)} actor line(s)")
             ve.ensure_cast([])
             label = f"master{idx}"
+            prompt = save_tag(run_dir, "A", idx) + rs.actors[idx - 1]
             while True:
-                cands = ve.create_image(rs.actors[idx - 1], image_type, enhance=args.hero_enhance,
+                cands = ve.create_image(prompt, image_type, enhance=args.hero_enhance,
                                         creative=args.creative)
                 pick = ve.qc_gate(label, cands)
                 if pick:
@@ -1292,7 +1304,7 @@ def _run(args, run_dir: Path):
                 ve.log(f"{label} re-roll")
             pick = ve.select_candidate(pick, label)
             (run_dir / f"{label}.jpg").write_bytes(page.request.get(pick).body())
-            masters[name] = ve.save_to_library(pick, rs.actors[idx - 1])["id"]
+            masters[name] = ve.save_to_library(pick, prompt)["id"]
             (run_dir / "masters.json").write_text(json.dumps(masters, indent=1))
             ve.log(f"{name} master = library image {masters[name]}")
         if masters:
@@ -1350,15 +1362,16 @@ def _run(args, run_dir: Path):
                 ve.open_modal()  # no-op while the dialog is still open
                 if not shot.narration:  # a narrated clip takes its length from the audio (Advanced Mode off)
                     ve.set_duration(shot.duration)  # BEFORE lipsync: ticking it hides the slider
+                t2i = save_tag(run_dir, "S", shot.n) + shot.t2i if shot.save == "master" else shot.t2i
                 while True:
                     ve.ensure_cast(cast_ids)  # verify the slots before every Create Image
                     ve.wait_for_slot()  # images wait behind the account cap too: with 5 videos processing, Create Image sat 4 min with no candidate (2026-10-24)
                     try:
-                        cands = ve.create_image(shot.t2i, image_type, enhance=False, creative=args.creative)
+                        cands = ve.create_image(t2i, image_type, enhance=False, creative=args.creative)
                     except NoCandidates as e:
                         ve.log(f"{label}: {e}; retrying once when a slot is free")
                         ve.wait_for_slot()
-                        cands = ve.create_image(shot.t2i, image_type, enhance=False, creative=args.creative)
+                        cands = ve.create_image(t2i, image_type, enhance=False, creative=args.creative)
                     pick = ve.qc_gate(label, cands)
                     if pick:
                         break
@@ -1369,7 +1382,7 @@ def _run(args, run_dir: Path):
             pick = ve.select_candidate(pick, label)
             (run_dir / f"{label}_frame.jpg").write_bytes(page.request.get(pick).body())
             if shot.save == "master":
-                saved[label] = ve.save_to_library(pick, shot.t2i)["id"]
+                saved[label] = ve.save_to_library(pick, t2i)["id"]
                 (run_dir / "saved.json").write_text(json.dumps(saved, indent=1))
                 ve.log(f"{label} saved as library image {saved[label]}; no video (Save: master)")
                 continue
@@ -1399,7 +1412,14 @@ def _run(args, run_dir: Path):
                             break
                         if attempt == 2:
                             raise
-                        ve.log(f"{tlabel}: {e}; resubmitting once when a slot is free")
+                        # 30 s without a library record is one look, not proof: before paying for a second
+                        # generation, wait for a slot and look again (a late record means the first job lived)
+                        ve.wait_for_slot()
+                        if e.uuid and any(x.get("uuid") == e.uuid for x in ve.library(VID_CAT, "", 50)):
+                            uuid = e.uuid
+                            ve.log(f"{tlabel}: {uuid} reached My AI Videos late; not resubmitted")
+                            break
+                        ve.log(f"{tlabel}: {e}; still absent after a slot freed up; resubmitting once")
                 takes_of.setdefault(shot.n, []).append(uuid)
                 submitted.append({"label": tlabel, "video_uuid": uuid, "cast": shot.cast, "duration": shot.duration,
                                   "submitted_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0))})

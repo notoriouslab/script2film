@@ -58,11 +58,16 @@ Chrome runs without a window by default (2026-11-12; `ve_runner.py`, and `ve_voi
 1. Opens Create Video From Prompt **once** and keeps it open: reopening resets every option and both reference slots.
 2. Masters: for each cast actor without one, Create Image (CC off) → QC → **Save Image** → finds the My AI Images item
    (name = first ~60 chars of the prompt, created after the click; candidates are not auto-saved and the library re-encodes them).
+   Every image that gets saved (actor masters, `Save: master` shots) has its prompt prefixed with `R<MMDDhhmmss> A<n> - ` /
+   `S<n> - ` (`save_tag`), so two saves of one prompt get different names. Tested 2026-12-05: 3 tagged against 3 untagged
+   photorealistic frames from one prompt, no tag drawn into any frame. Shots that are not saved keep their prompt as written.
 3. Per shot: Reference Photo 1/2 ← the cast masters via Select Image → My AI Images → `.library-item[data-ident=<id>]` → Choose;
    slots are verified before every Create Image and re-picked only when empty or mismatched. CC on with an empty slot makes VE refuse
    ("Please select a reference photo.") — the runner raises on such alerts instead of waiting.
 4. Create Image → QC → duration → Video Only ON, enhance OFF → Create Video. The footer `Video: <uuid>` must change and the
    uuid must appear in My AI Videos (jobs over the 5-in-flight cap are dropped silently, with no record); the runner waits for a slot.
+   Missing after 30 s is one look, not proof: before the single resubmit it waits for a free slot and checks the library
+   again, and keeps the first uuid if it turned up late. One shot never gets more than two submissions.
    With `--takes N` it submits N videos from the same selected frame.
    Candidate detection remembers every candidate already returned (by src and by content hash): the candidate carousel hides
    older sets and shows them again, which once made a shot return an earlier shot's candidates after about six Create Images.
@@ -154,6 +159,13 @@ Chrome runs without a window by default (2026-11-12; `ve_runner.py`, and `ve_voi
    now stops on such a message instead of waiting out its timeout.
 
 ## Known gaps
+Not tested yet (keep this list current: a path missing here has been run live at least once):
+- Save tags on 2D, illustrated or other text-prone styles (the 2026-12-05 test was photorealistic only).
+- Headless: `ve_voice.py`, `ve_frames.py`, reference-image upload, Consistent Character.
+- A narrated clip that never reaches My AI Videos (one live test, where it did arrive).
+- First Frame / Last Frame card.
+- The library re-check before a resubmit (no dropped job has come up since it was added).
+
 - `Start: image <file>` (2026-10-22): a frame made outside VE (a candidate retouched by hand: a nail wound VE would not draw
   in three text re-rolls) is uploaded to Media Library > Images (`upload_file`; the name must contain the file stem) and
   animated via Use from Library, the same two steps the chain shot uses. No image is generated, no Cast. Live test: the

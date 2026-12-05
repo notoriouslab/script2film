@@ -155,3 +155,13 @@ def test_start_image_must_be_16x9_or_9x16(tmp_path):
     Image.new("RGB", (1280, 1620)).save(tmp_path / "painting.jpg")
     with pytest.raises(SystemExit, match="16:9 or 9:16"):
         sheet(tmp_path, shot(1, "a hand", "- **Start:** image painting.jpg"))
+
+
+def test_save_tag_is_unique_per_run_and_image_and_fits_the_library_name(tmp_path):
+    from ve_runner import save_tag
+    a = new_run_dir(tmp_path)
+    t = save_tag(a, "S", 3)
+    assert t == f"R{a.name.replace('_', '')[-10:]} S3 - "
+    assert save_tag(a, "A", 1) != save_tag(a, "S", 1) != t
+    assert save_tag(tmp_path / "voice_20261205_090235", "S", 3) != save_tag(tmp_path / "20261205_090236", "S", 3)
+    assert len(t) < 30  # the library keeps ~60 characters: leave room for the prompt itself
