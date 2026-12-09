@@ -4,9 +4,14 @@
 1. tts/voice.wav + 0.45 s lead silence, loudnorm → voice.cleaned/audio.m4a
 2. word timing → voice.cleaned/aligned/audio.words.json (cached; --retime after the audio changes; a project made before
    2026-11-13 has audio.scribe.json instead, read as the cache while it is still fresh, never renamed). doc.json "asr":
-   "local" (default) is whisper.cpp on this machine (S2F_WHISPER_CPP_MODEL), marked "source": "whisper.cpp"; "cloud" sends the
-   audio to ElevenLabs Scribe (ELEVENLABS_API_KEY; model scribe_v2, or S2F_SCRIBE_MODEL), marked "source": "elevenlabs
-   <model>", and without a key or when Scribe fails, local whisper.cpp word timing instead (stops when neither works)
+   "local" (default) is whisper.cpp on this machine (S2F_WHISPER_CPP_MODEL), its times moved 0.13 s earlier (it runs late
+   by about that much) and marked "source": "whisper.cpp-0.13"; "cloud" sends the audio to ElevenLabs Scribe
+   (ELEVENLABS_API_KEY; model scribe_v2, or S2F_SCRIBE_MODEL), marked "source": "elevenlabs <model>", and without a key
+   or when Scribe fails, local whisper.cpp word timing instead (stops when neither works). With S2F_QWEN_ALIGN_MODEL set,
+   either mode times the script's own words with Qwen3-ForcedAligner instead (qwen_align.py, "source": "qwen-align"; needs
+   tts/lines.json; stops when it fails). A cache is used whatever made it: --retime to time it again with another engine.
+   Each line's first word starts no earlier, and its last word ends no later, than tts/lines.json says it is voiced
+   (plus LEAD); without that file nothing is clamped
 3. script tokens × transcript tokens (difflib) → voice.cleaned/final.srt: the script's own text, one screen per chunk
    (zh ≤ 18 characters; en ≤ two lines of 42 characters; cut at punctuation)
 4. beats.json: a beat starts up to 0.25 s before its first word (not before the previous line ends), or right after the
@@ -21,10 +26,11 @@ import s2f_config; s2f_config.load()
 import difflib, json, math, os, re, subprocess, sys
 from pathlib import Path
 
-from doc_common import (LOCAL_SETUP, asr_mode, duration, eleven_key, has_local_asr, load, local_asr, need_local_asr, sh,
-                        tokens)
+from doc_common import (LOCAL_SETUP, asr_mode, duration, eleven_key, has_local_asr, has_qwen_align, load, local_asr,
+                        need_local_asr, qwen_align, sh, spoken_text, tokens)
 
 LEAD, PRE = 0.45, 0.25
+WHISPER_SHIFT = 0.13   # whisper.cpp word times run about this late
 END_HOLD = 1.0   # seconds of picture after the last word
 MAX = {"zh": 18, "en": 84}   # en: up to two lines of 42
 
@@ -69,10 +75,55 @@ def two_lines(c, width=42):
     return c[:i] + "\n" + c[i + 1:]
 
 
+def shifted(res, by=WHISPER_SHIFT):
+    """A word-timing result with every start and end moved by seconds earlier, none below 0."""
+    move = lambda t: round(max(0.0, t - by), 3)
+    return {**res, "segments": [{**seg, **{k: move(seg[k]) for k in ("start", "end") if k in seg},
+                                 "words": [{**w, "start": move(w["start"]), "end": move(w["end"])} for w in seg.get("words", [])]}
+                                for seg in res["segments"]]}
+
+
 def local_words(audio, lang, sj):
-    """whisper.cpp word timing written to sj, marked "source": "whisper.cpp"."""
+    """whisper.cpp word timing, moved WHISPER_SHIFT earlier, written to sj, marked "source": "whisper.cpp-0.13"."""
     res = local_asr([audio], lang, words=True)
-    sj.write_text(json.dumps({**next(iter(res.values())), "source": "whisper.cpp"}, ensure_ascii=False), encoding="utf-8")
+    sj.write_text(json.dumps({**shifted(next(iter(res.values()))), "source": "whisper.cpp-0.13"}, ensure_ascii=False),
+                  encoding="utf-8")
+
+
+def voiced_lines(P):
+    """tts/lines.json (doc_voice.py): [{"n", "start", "end", ...}] in seconds on tts/voice.wav; None when it is missing."""
+    lp = P / "tts/lines.json"
+    return json.loads(lp.read_text(encoding="utf-8")) if lp.exists() else None
+
+
+def qwen_words(doc, P, audio, sj):
+    """Qwen3-ForcedAligner word timing of audio written to sj. Each line goes in as it was voiced (spoken_text: the
+    pronunciation table applied) with its span from tts/lines.json plus LEAD; it needs that file to cut long audio."""
+    voiced = voiced_lines(P)
+    if voiced is None:
+        sys.exit("✗ Qwen word timing needs tts/lines.json: run doc_voice.py first")
+    lines = [{"text": spoken_text(doc, doc["lines"][x["n"] - 1]), "start": x["start"] + LEAD, "end": x["end"] + LEAD}
+             for x in voiced if 1 <= x["n"] <= len(doc["lines"])]
+    res = qwen_align([{"audio": audio, "lines": lines, "lang": doc["lang"]}])
+    sj.write_text(json.dumps(next(iter(res.values())), ensure_ascii=False), encoding="utf-8")
+
+
+def clamp_lines(time_of, line_of, bounds):
+    """time_of[i] = (token, start, end) or None, line_of[i] its script line; bounds {line: (start, end)}. Each line's
+    first timed token starts no earlier than its start, its last timed token ends no later than its end (qwen-align D4:
+    an aligner now and then glues a line's first word to the previous line's end, about a second early)."""
+    out = list(time_of)
+    for n, (lo, hi) in bounds.items():
+        idx = [i for i, t in enumerate(out) if t and line_of[i] == n]
+        if not idx:
+            continue
+        tk, a, b = out[idx[0]]
+        a = max(a, lo)
+        out[idx[0]] = (tk, a, max(a, b))
+        tk, a, b = out[idx[-1]]
+        b = min(b, hi)
+        out[idx[-1]] = (tk, min(a, b), b)
+    return out
 
 
 SCRIBE_URL = "https://api.elevenlabs.io/v1/speech-to-text"
@@ -139,6 +190,9 @@ def word_times(doc, P, retime=False):
         for f in (sj, C / "aligned/audio.scribe.json"):   # the old file name: projects timed before 2026-11-13
             if f.exists() and f.stat().st_mtime >= voiced:
                 return f
+    if has_qwen_align():
+        qwen_words(doc, P, C / "audio.m4a", sj)
+        return sj
     if asr_mode(doc) == "local":
         need_local_asr()
         local_words(C / "audio.m4a", lang, sj)
@@ -217,6 +271,10 @@ def main():
     for blk in difflib.SequenceMatcher(None, ref, [x[0] for x in asr], autojunk=False).get_matching_blocks():
         for k in range(blk.size):
             time_of[blk.a + k] = asr[blk.b + k]
+    spans = voiced_lines(P)
+    if spans:
+        time_of = clamp_lines(time_of, [subs[o][0] for o in owner],
+                              {x["n"]: (x["start"] + LEAD, x["end"] + LEAD) for x in spans})
     out, worst, line_tok = [], 1.0, {}
     for k, (n, s) in enumerate(subs):
         idx = [i for i, o in enumerate(owner) if o == k]

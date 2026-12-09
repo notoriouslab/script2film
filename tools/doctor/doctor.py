@@ -8,7 +8,7 @@
 每一項一行：✓ 通過、✗ 要處理（下一行 → 修法）、－ 選用功能沒裝（下一行 → 要用時怎麼裝）。
 退出碼：0 可以開始；1 必要的項目有 ✗；2 設定檔讀不進來；64 用法錯誤。
 三組：必要（零付費路徑：手寫稿、本機配音與轉錄、doc_cut.py --render）、concat／ve／tp／youtube（選用，--need 可升成必要）、
-另有兩項提醒不影響退出碼。項目與查法在 README.md。
+另有幾項提醒不影響退出碼（含沒設的 Qwen 對時：選用，沒設就用 whisper.cpp 對時）。項目與查法在 README.md。
 """
 import importlib.util
 import json
@@ -25,7 +25,7 @@ sys.path.insert(0, str(REPO / "tools/config"))
 import s2f_config  # noqa: E402
 
 GROUPS = ("concat", "ve", "tp", "youtube")
-SKIPS = {"voice": ("voice (TTS)", "transcription")}   # --skip 的名字 → 跳過的項目
+SKIPS = {"voice": ("voice (TTS)", "transcription", "word timing")}   # --skip 的名字 → 跳過的項目
 PACKAGES = {"pytest": "pytest", "opencc": "opencc-python-reimplemented", "PIL": "pillow", "numpy": "numpy",
             "fontTools": "fonttools", "playwright": "playwright", "soundfile": "soundfile"}   # 匯入名 → pip 套件名；和 requirements.txt 同一份
 QWEN_MODEL = "Qwen3-TTS-12Hz-1.7B-Base"
@@ -160,6 +160,30 @@ def check_asr(environ, which=shutil.which):
         return row("transcription", "required", False, f"whisper-cli not found ({cli or 'not on PATH'})",
                    "macOS: brew install whisper.cpp; other systems: build github.com/ggml-org/whisper.cpp and set S2F_WHISPER_CLI")
     return row("transcription", "required", True, f"{m} ({cli})")
+
+
+ALIGN_MODEL = "Qwen3-ForcedAligner-0.6B"
+
+
+def check_align(environ, run=None):
+    """對時（選用，qwen-align D8）：S2F_QWEN_ALIGN_MODEL 沒設是提醒（用 whisper.cpp 對時）；設了就是必要，因為設了而壞掉時
+    doc_align 會停下、不退回 whisper。要模型資料夾、配音的 .venv/bin/python，以及它 import 得到 qwen_asr 與 num2words。"""
+    setup = (f"Run bash tools/doctor/setup_voice.sh --align (installs qwen-asr into the voice environment and downloads {ALIGN_MODEL}, "
+             f"about 1.8 GB), or remove S2F_QWEN_ALIGN_MODEL from {CONFIG_HINT} to time words with whisper.cpp")
+    v = environ.get("S2F_QWEN_ALIGN_MODEL")
+    if not v:
+        return row("word timing", "note", True, f"whisper.cpp (optional: {ALIGN_MODEL} with S2F_QWEN_ALIGN_MODEL is more exact)")
+    m = Path(v).expanduser()
+    if not m.is_dir():
+        return row("word timing", "required", False, f"S2F_QWEN_ALIGN_MODEL={m} does not exist", setup)
+    tts = environ.get("S2F_QWEN_TTS_DIR") or environ.get("QWEN_TTS_DIR")
+    py = Path(tts).expanduser() / ".venv/bin/python" if tts else None
+    if py is None or not py.exists():
+        return row("word timing", "required", False, "S2F_QWEN_ALIGN_MODEL is set but the voice environment (.venv) is missing", setup)
+    out = (run or _run)(str(py), "-c", "import qwen_asr, num2words; print('ok')")
+    if not out or "ok" not in out:
+        return row("word timing", "required", False, f"qwen_asr or num2words does not import in {py}", setup)
+    return row("word timing", "required", True, f"{ALIGN_MODEL} ({m})")
 
 
 FONT_URL = "https://github.com/google/fonts/raw/main/ofl"
@@ -310,6 +334,7 @@ def collect(environ, home):
         check_playwright_browser(*_pw_locations()),
         check_tts(environ),
         check_asr(environ),
+        check_align(environ),
         check_assets(environ, REPO),
         check_disk(_free_gb(home), items.MIN_FREE_GB),
         check_config(path, cfg),

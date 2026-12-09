@@ -64,6 +64,10 @@ drawing, cutting and the check together. The film is 24.8 seconds long.
 - **Designing a new voice needs one more model.** The examples ship their reference voices. To design your own
   synthetic voice (`tools/tts/design_voices.py`), run `bash tools/doctor/setup_voice.sh --design` for the VoiceDesign
   model, about 4.2 GB more.
+- **More exact word timing (optional).** `bash tools/doctor/setup_voice.sh --align` installs Qwen3-ForcedAligner-0.6B
+  (about 1.8 GB) into the voice environment and sets `S2F_QWEN_ALIGN_MODEL`. Subtitles, beats and the pauses at
+  punctuation are then timed by aligning the script's own words to the narration instead of transcribing it.
+  whisper.cpp is still needed: it picks the takes. Remove the key to go back to whisper.cpp timing.
 - **`sox: command not found` and the `flash-attn` warning** during the voice step come from the voice model's own
   packages and can be ignored.
 - **Two headless browsers, on purpose.** Step 3 is Playwright's (in `~/Library/Caches/ms-playwright`, or

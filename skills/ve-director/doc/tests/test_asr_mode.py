@@ -28,6 +28,7 @@ def no_groq_key():
 def env(monkeypatch, tmp_path):
     """Local mode setup: S2F_WHISPER_CPP_MODEL set, groq_key raises, local_asr is fake, every subprocess.run is recorded."""
     monkeypatch.setenv("S2F_WHISPER_CPP_MODEL", str(tmp_path / "model.bin"))
+    monkeypatch.delenv("S2F_QWEN_ALIGN_MODEL", raising=False)   # these are the whisper.cpp and Scribe paths
     monkeypatch.setattr(doc_common, "groq_key", no_groq_key)
     calls, asr_calls = [], []
 
@@ -104,7 +105,7 @@ def test_local_never_calls_groq_or_scribe(env):
 
     aligned_project(P)
     sj = doc_align.word_times(doc(), P)
-    assert json.loads(sj.read_text())["segments"] == WORDS["segments"]
+    assert json.loads(sj.read_text())["segments"] == doc_align.shifted(WORDS)["segments"]
     assert not any("api.elevenlabs.io" in c for c in env["calls"])
     assert not any("api.groq.com" in c for c in env["calls"])
 
@@ -141,7 +142,10 @@ def test_local_word_times_marked_whisper_cpp(env):
     P = env["P"]
     aligned_project(P)
     sj = doc_align.word_times(doc(), P)
-    assert json.loads(sj.read_text())["source"] == "whisper.cpp"
+    got = json.loads(sj.read_text())
+    assert got["source"] == "whisper.cpp-0.13"
+    w = got["segments"][0]["words"][0]   # 0.13 s earlier than whisper.cpp said (qwen-align D5)
+    assert (w["start"], w["end"]) == (round(0.4 - 0.13, 3), round(1.2 - 0.13, 3))
 
 
 # ElevenLabs Scribe called directly (s2f-naming D1). No test reaches the network: subprocess.run, scribe_words or

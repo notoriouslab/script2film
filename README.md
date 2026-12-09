@@ -201,7 +201,7 @@ and upload.
 |---|---|---|---|
 | Script | topic and material → `doc.json` (lines and beats) | written by hand from the format guide | an AI agent following the skill |
 | Voice | lines → one audio file per line, then the joined narration | Qwen3-TTS, on your machine | your own recording |
-| Timing | narration → `beats.json`, subtitles | whisper.cpp, on your machine | Groq, ElevenLabs Scribe |
+| Timing | narration → `beats.json`, subtitles | whisper.cpp, on your machine | Qwen3-ForcedAligner (on your machine, times the script itself, `S2F_QWEN_ALIGN_MODEL`), Groq, ElevenLabs Scribe |
 | Pictures: drawn | beats and parameters → one mp4 per beat | the scene engine in `skills/ve-director/doc/` (27 scenes) | |
 | Pictures: footage | photos and clips → the picture of a beat | photos with a licence record | VideoExpress (`tools/ve-runner/`), MiniMax H3 on your own Colab (`tools/h3/`) |
 | Host | narration → a presenter video | no host | TalkingPhotos, MiniMax H3 |

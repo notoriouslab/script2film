@@ -22,8 +22,10 @@ Inside a line, real pauses at punctuation are lengthened and lines over max_rate
 max_slow (doc_pauses.py has the why). Among takes with the same score, the one that pauses at more marks wins, then the
 one whose speed is nearest target_rate (5.1 characters a second); until 2026-11-06 a tie went to the shortest take, so the
 fastest reading was picked line after line.
-Word timings for this come from local Whisper (S2F_WHISPER_CPP_MODEL), cached in tts/asr_words.json; without it only the
-slow-down and the slower-take rule apply.
+Word timings for this come from Qwen3-ForcedAligner when S2F_QWEN_ALIGN_MODEL is set (each take timed against the text it
+was voiced from), otherwise from local Whisper (S2F_WHISPER_CPP_MODEL), cached in tts/asr_words.json per take (a take
+already cached keeps its times whichever engine made them); without either only the slow-down and the slower-take rule
+apply.
 """
 import sys as _sys, pathlib as _pl   # 設定檔：tools/config/s2f_config.py
 _sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[4] / "tools/config"))
@@ -134,17 +136,26 @@ def pitch_targets(rows, speakers, tol):
     return targets, ok
 
 
-def word_timings(P, cands_by_line, lang):
-    """{take name: [[word, start, end], ...]} from local Whisper, cached in tts/asr_words.json; None without S2F_WHISPER_CPP_MODEL."""
-    if not doc_common.has_local_asr():
+def word_timings(P, doc, cands_by_line, lang):
+    """{take name: [[word, start, end], ...]} cached in tts/asr_words.json: Qwen3-ForcedAligner when S2F_QWEN_ALIGN_MODEL
+    is set (a take of line n against that line's spoken text), else local Whisper; None with neither."""
+    qwen = doc_common.has_qwen_align()
+    if not qwen and not doc_common.has_local_asr():
         print("  S2F_WHISPER_CPP_MODEL not set: no pauses at punctuation (slow-down and slower-take rule still apply)", flush=True)
         return None
     cp = P / "tts/asr_words.json"
     cache = json.loads(cp.read_text()) if cp.exists() else {}
-    todo = [c for cands in cands_by_line for c in cands if c.name not in cache]
+    todo = [(n, c) for n, cands in enumerate(cands_by_line) for c in cands if c.name not in cache]
     if todo:
-        print(f"  word timings for {len(todo)} takes (whisper.cpp)", flush=True)
-        for p, v in local_asr(todo, lang, words=True).items():
+        if qwen:
+            print(f"  word timings for {len(todo)} takes (Qwen3-ForcedAligner)", flush=True)
+            res = doc_common.qwen_align([{"audio": c, "lang": lang, "lines": [
+                {"text": doc_common.spoken_text(doc, doc["lines"][n]), "start": 0.0, "end": doc_common.duration(c)}]}
+                for n, c in todo])
+        else:
+            print(f"  word timings for {len(todo)} takes (whisper.cpp)", flush=True)
+            res = local_asr([c for _, c in todo], lang, words=True)
+        for p, v in res.items():
             cache[p.name] = [[w["word"], w["start"], w["end"]] for seg in v["segments"] for w in seg.get("words", [])]
         cp.write_text(json.dumps(cache, ensure_ascii=False))
     return cache
@@ -214,7 +225,7 @@ def main():
     pp = None if pp is False else {**doc_pauses.DEFAULTS, **(pp or {})}
     cands_by_line = [candidates(P / "tts_lines", line_key(doc, P, line), n) for n, line in enumerate(doc["lines"], 1)]
     cache, key = transcribe_takes(doc, P, cands_by_line)
-    words = word_timings(P, cands_by_line, lang) if pp else None
+    words = word_timings(P, doc, cands_by_line, lang) if pp else None
     pieces, meta, t = [], [], 0.0
     pm = doc["voice"].get("pitch")   # {"tol": 0.05}: keep the film at one pitch (2026-11-13: an English film ran 104-225 Hz line to line)
     pm = {"tol": 0.05, **(pm if isinstance(pm, dict) else {})} if pm else None

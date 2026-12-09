@@ -25,6 +25,9 @@ Optional:
                        (`npm ci`), run with a Node 22+ `node` from PATH
   S2F_SCRIBE_MODEL     the ElevenLabs Scribe model for "asr": "cloud"; default: scribe_v2
   S2F_WHISPER_CLI      the whisper-cli program; default: whisper-cli on PATH (brew install whisper.cpp)
+  S2F_QWEN_ALIGN_MODEL the Qwen3-ForcedAligner-0.6B model folder: word timing (subtitles, beats, pauses at punctuation)
+                       then comes from it instead of whisper.cpp; it runs in the Qwen3-TTS venv (qwen_align.py).
+                       whisper.cpp still picks TTS candidates
 Only with doc.json "asr": "cloud":
   GROQ_API_KEY         picking TTS candidates with Groq; when Groq is rate-limited and S2F_WHISPER_CPP_MODEL is set, the
                        rest are transcribed locally
@@ -36,7 +39,7 @@ Only with doc.json "asr": "cloud":
 import sys as _sys, pathlib as _pl   # 設定檔：tools/config/s2f_config.py
 _sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[4] / "tools/config"))
 import s2f_config; s2f_config.load()
-import hashlib, json, os, re, shutil, subprocess, sys, uuid
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, uuid
 from pathlib import Path
 
 SKILL_DOC = Path(__file__).resolve().parents[1]
@@ -307,6 +310,50 @@ def need_local_asr():
         old = " (mlx-whisper was replaced by whisper.cpp on 2026-11-20; S2F_MLX_WHISPER_DIR is no longer used)" \
             if s2f_env("MLX_WHISPER_DIR") else ""
         sys.exit(f'✗ "asr": "local" transcribes on this machine: {LOCAL_SETUP}{old}')
+
+
+QWEN_ALIGN_SETUP = ("install the aligner into the Qwen3-TTS venv and download Qwen/Qwen3-ForcedAligner-0.6B "
+                    "(tools/doctor/setup_voice.sh --align), or unset S2F_QWEN_ALIGN_MODEL to time words with whisper.cpp")
+
+
+def has_qwen_align():
+    """True when S2F_QWEN_ALIGN_MODEL is set: word timing then comes from Qwen3-ForcedAligner (qwen-align D1)."""
+    return bool(os.environ.get("S2F_QWEN_ALIGN_MODEL"))
+
+
+def qwen_align_python():
+    """The Qwen3-TTS venv's python that runs qwen_align.py; stops, saying what is missing, when the model folder or that
+    python is not there. Set but broken never falls back to whisper.cpp (qwen-align D1, D6)."""
+    model = Path(os.environ["S2F_QWEN_ALIGN_MODEL"]).expanduser()
+    if not model.is_dir():
+        sys.exit(f"✗ S2F_QWEN_ALIGN_MODEL={model} is not a folder: {QWEN_ALIGN_SETUP}")
+    tts = s2f_env("QWEN_TTS_DIR")
+    py = Path(tts).expanduser() / ".venv/bin/python" if tts else None
+    if py is None or not py.exists():
+        sys.exit(f"✗ S2F_QWEN_ALIGN_MODEL is set but {py or 'S2F_QWEN_TTS_DIR'} is missing: the aligner runs in the "
+                 f"Qwen3-TTS venv. {QWEN_ALIGN_SETUP}")
+    return py
+
+
+def qwen_align(jobs):
+    """Word timing from Qwen3-ForcedAligner for [{"audio", "lines": [{"text", "start", "end"}], "lang"}] →
+    {Path(audio): {"segments": [{"words": [{"word", "start", "end"}]}], "source": "qwen-align"}}, the shape of
+    local_asr(words=True). Runs qwen_align.py in the Qwen3-TTS venv, all jobs in one call (the model loads once).
+    Stops when it fails: the whisper.cpp times differ, and a silent switch would go unnoticed (qwen-align D6)."""
+    py = qwen_align_python()
+    model = str(Path(os.environ["S2F_QWEN_ALIGN_MODEL"]).expanduser())
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = Path(tmp) / "in.json", Path(tmp) / "out.json"
+        src.write_text(json.dumps([{**j, "audio": str(j["audio"])} for j in jobs], ensure_ascii=False), encoding="utf-8")
+        r = subprocess.run([str(py), str(Path(__file__).with_name("qwen_align.py")), str(src), str(dst)],
+                           capture_output=True, text=True, env={**os.environ, "S2F_QWEN_ALIGN_MODEL": model})
+        for line in r.stderr.splitlines():
+            if line.startswith("qwen_align:"):
+                print(f"  {line}", flush=True)
+        if r.returncode != 0:
+            tail = "\n".join(r.stderr.strip().splitlines()[-15:])
+            sys.exit(f"✗ Qwen word timing failed (exit {r.returncode}); not falling back to whisper.cpp:\n{tail}")
+        return {Path(p): v for p, v in json.loads(dst.read_text(encoding="utf-8")).items()}
 
 
 def _cpp_words(seg_json):

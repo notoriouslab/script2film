@@ -5,11 +5,14 @@
 #     ggml-large-v3-turbo.bin (about 1.6 GB)
 # doctor.py only checks; this script is the one that installs. It is safe to run again: finished parts are skipped.
 #
-#   bash tools/doctor/setup_voice.sh [<folder>] [--design]
+#   bash tools/doctor/setup_voice.sh [<folder>] [--design] [--align]
 #
 # <folder>   where to put everything; default ~/s2f-voice
 # --design   also download the VoiceDesign model (about 4.2 GB more), needed only to design a new synthetic voice
 #            with tools/tts/design_voices.py. The example films ship their reference voices and do not need it.
+# --align    also set up Qwen3-ForcedAligner-0.6B (about 1.8 GB) for word timing: the script's own words are timed on
+#            the narration instead of transcribing it. Installed into the Qwen3-TTS environment without its pinned
+#            dependencies (it pins another transformers version than Qwen3-TTS does), and S2F_QWEN_ALIGN_MODEL is set.
 #
 # Measured on a MacBook Pro M3 Max, 2026-11-17: about 20 minutes in all, most of it installing the Qwen3-TTS packages
 # (15 minutes); about 6 GB on disk. Needs python3.11 and git (brew install python@3.11).
@@ -22,11 +25,16 @@ BASE_MODEL="Qwen3-TTS-12Hz-1.7B-Base"
 DESIGN_MODEL="Qwen3-TTS-12Hz-1.7B-VoiceDesign"
 WHISPER_MODEL="ggml-large-v3-turbo.bin"
 
-DEST="$HOME/s2f-voice"; DESIGN=0
+ALIGN_MODEL="Qwen3-ForcedAligner-0.6B"
+# qwen-asr and what it needs at run time that Qwen3-TTS does not already bring (versions as tested)
+ALIGN_PKGS="qwen-asr==0.0.6 num2words==0.5.14 nagisa==0.2.11 soynlp==0.0.493 qwen-omni-utils==0.0.9 dyNET38==2.2 cython==3.3.2 docopt==0.6.2 av==18.1.1"
+
+DEST="$HOME/s2f-voice"; DESIGN=0; ALIGN=0
 for a in "$@"; do
   case "$a" in
     --design) DESIGN=1 ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --align) ALIGN=1 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "✗ unknown option: $a" >&2; exit 64 ;;
     *) DEST="$a" ;;
   esac
@@ -86,14 +94,31 @@ else
   rm -f _models_whisper.log
 fi
 
+if [ "$ALIGN" = 1 ]; then
+  echo "also: word timing with $ALIGN_MODEL (about 1.8 GB)"
+  if ! qwen3-tts/.venv/bin/python -c "import qwen_asr, num2words" 2>/dev/null; then
+    # shellcheck disable=SC2086
+    qwen3-tts/.venv/bin/python -m pip install -q --no-deps $ALIGN_PKGS || fail "installing qwen-asr failed; run this script again to retry"
+  fi
+  if [ -s "_models/$ALIGN_MODEL/model.safetensors" ]; then
+    echo "already here: _models/$ALIGN_MODEL"
+  else
+    qwen3-tts/.venv/bin/hf download "Qwen/$ALIGN_MODEL" --local-dir "_models/$ALIGN_MODEL" > "_models_$ALIGN_MODEL.log" 2>&1 \
+      || fail "downloading Qwen/$ALIGN_MODEL failed (see $DEST/_models_$ALIGN_MODEL.log); run this script again to resume"
+    rm -f "_models_$ALIGN_MODEL.log"
+  fi
+fi
+
 step "5/5 config file"
-"$PY" - "$DEST" <<'PYEOF' || fail "cannot write the config file"
+S2F_SETUP_ALIGN="$ALIGN" "$PY" - "$DEST" <<'PYEOF' || fail "cannot write the config file"
 import json, os, sys
 from pathlib import Path
 dest = Path(sys.argv[1])
 v = os.environ.get("S2F_CONFIG")
 path = Path(v).expanduser() if v and v != "none" else Path.home() / ".config/script2film/config.json"
 want = {"S2F_QWEN_TTS_DIR": str(dest / "qwen3-tts"), "S2F_WHISPER_CPP_MODEL": str(dest / "_models/whisper-cpp/ggml-large-v3-turbo.bin")}
+if os.environ.get("S2F_SETUP_ALIGN") == "1":
+    want["S2F_QWEN_ALIGN_MODEL"] = str(dest / "_models/Qwen3-ForcedAligner-0.6B")
 cfg = json.loads(path.read_text(encoding="utf-8")) if path.exists() and path.read_text(encoding="utf-8").strip() else {}
 for k, val in want.items():
     if cfg.get(k) not in (None, val):

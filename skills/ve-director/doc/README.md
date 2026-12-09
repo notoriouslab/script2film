@@ -125,7 +125,7 @@ China, Japan) or `"green"` (US stocks) in doc.json picks which colour means up (
 | 1 Topic | One dilemma, one science point, one quote; an anchor word (2–4 characters / 1–2 words) that opens as the viewer's trouble and closes redefined; a second-person hook; end on a question the viewer can answer | |
 | 2 Plan | Write `doc.json` (lines + beats + shots, below). Hook beats 3–5 s; the climax line gets long gaps around it; keep facts checkable; write `facts.md` beside doc.json and set `"facts": "facts.md"` (table and rules: "facts.md" below) | **stop: show the script and the beat table; go on only when the user approves this script** (`doc_tts.py` will not run without it) |
 | 3 Voice (S1–S2) | `doc_tts.py --script-approved` after the user approved the script (recorded in `script_approval.json`; the same narration needs no flag again; without approval it voices nothing and exits 4) (Qwen clone, 3 candidates a line; any `python3` works, it re-runs itself with `$S2F_QWEN_TTS_DIR/.venv/bin/python`) → `doc_voice.py` (ASR picks, joins with gaps; doc.json `"asr"`: `"local"` whisper.cpp by default, `"cloud"` Groq) | |
-| 4 Align (S3) | `doc_align.py` → `final.srt`, `beats.json` (timing authority from here on; `"asr": "local"` whisper.cpp word timing into `voice.cleaned/aligned/audio.words.json`, `"cloud"` ElevenLabs Scribe, which sends the whole narration audio to ElevenLabs and falls back to whisper.cpp) | |
+| 4 Align (S3) | `doc_align.py` → `final.srt`, `beats.json` (timing authority from here on; `"asr": "local"` whisper.cpp word timing into `voice.cleaned/aligned/audio.words.json` (or, with `S2F_QWEN_ALIGN_MODEL` set, Qwen3-ForcedAligner in either mode), `"cloud"` ElevenLabs Scribe, which sends the whole narration audio to ElevenLabs and falls back to whisper.cpp) | |
 | 5 VE shots (S4a) | **with step 3**: `doc_runsheet.py --estimate` (after alignment: without `--estimate`) → ve-runner `--auto-pick` → `ve_collect.py --out <project>/ve_<look>` (look: doc.json `ve_look`, else `flat` for lecture-*, else the theme) → `ve_clipcheck.py` | |
 | 5b Host (S5) | after step 3, alongside step 5: `doc_host.py split` → `tools/tp/tp_host.py` (several episodes: `tp_multi.py`) → `doc_host.py join`; details in `tools/tp/README.md` | |
 | 6 Code shots (S4b) | `doc_code.py --render` (checks every trigger phrase first; renders with HyperFrames from the repo root: `npm ci` once) | |
@@ -143,6 +143,11 @@ checked in a clean clone by `tools/check-standalone.sh`):
 - `S2F_QWEN_TTS_DIR` (qwen3-tts with its `.venv`; models in `S2F_QWEN_TTS_MODELS`, default `$S2F_QWEN_TTS_DIR/../_models`).
 - `S2F_WHISPER_CPP_MODEL` (the whisper.cpp model `ggml-large-v3-turbo.bin`; `whisper-cli` from PATH or `S2F_WHISPER_CLI`): with doc.json `"asr": "local"` (the default) `doc_voice`
   picks takes and `doc_align` takes word timing with it, no keys, no audio sent out.
+- `S2F_QWEN_ALIGN_MODEL` (optional; the Qwen3-ForcedAligner-0.6B model folder, set up by `tools/doctor/setup_voice.sh --align`):
+  word timing (subtitles, beats, pauses at punctuation) aligns the script's own words to the narration instead of
+  transcribing it, in either `"asr"` mode. It runs `qwen_align.py` with the voice environment's Python and needs
+  `tts/lines.json` from `doc_voice`. Set but broken stops the run rather than falling back to whisper.cpp. A word-timing
+  cache is kept whichever engine made it: `doc_align.py --retime` times it again. whisper.cpp still picks the takes.
 - `"asr": "cloud"` uses two online services: Groq Whisper to pick takes (`GROQ_API_KEY`; every candidate take is sent to
   Groq) and ElevenLabs Scribe for word timing (`ELEVENLABS_API_KEY`; the whole joined narration is sent to ElevenLabs;
   model `scribe_v2`, or `S2F_SCRIBE_MODEL`). Groq needs its key (it stops without one) and hands the remaining takes to

@@ -112,6 +112,22 @@ def test_asr_states(tmp_path):
     assert via_env["status"] == "ok"
 
 
+def test_align_is_a_note_until_set_then_required(tmp_path):
+    """S2F_QWEN_ALIGN_MODEL（qwen-align D8）：沒設＝提醒（whisper.cpp 對時）；設了就是必要，缺模型、缺 venv、import 失敗各自 fail。"""
+    unset = doctor.check_align({})
+    assert unset["status"] == "ok" and unset["group"] == "note" and "whisper.cpp" in unset["detail"]
+    model = tmp_path / "Qwen3-ForcedAligner-0.6B"
+    env = {"S2F_QWEN_ALIGN_MODEL": str(model), "S2F_QWEN_TTS_DIR": str(tmp_path / "tts")}
+    ok_run, bad_run = (lambda *c: "ok\n"), (lambda *c: None)
+    gone = doctor.check_align(env, ok_run)
+    assert gone["status"] == "fail" and gone["group"] == "required" and "setup_voice.sh --align" in gone["fix"]
+    model.mkdir()
+    assert "voice environment" in doctor.check_align(env, ok_run)["detail"]
+    tool(tmp_path, "tts")
+    assert doctor.check_align(env, bad_run)["status"] == "fail"
+    assert doctor.check_align(env, ok_run)["status"] == "ok"
+
+
 def test_requirements_file_matches_the_package_list():
     """requirements.txt 和 PACKAGES 是同一份：少一個，新機器照文件裝完會在用到的那一步才炸。"""
     lines = [x.strip() for x in (doctor.REPO / "requirements.txt").read_text(encoding="utf-8").splitlines()]
@@ -226,10 +242,10 @@ def run(tmp_path, *args, cfg=None):
     return subprocess.run([sys.executable, str(SCRIPT), *args], env=env, capture_output=True, text=True)
 
 
-def test_json_output_and_twenty_items(tmp_path):
+def test_json_output_and_twenty_one_items(tmp_path):
     r = run(tmp_path, "--json")
     data = json.loads(r.stdout)
-    assert len(data) == 20 and all(set(d) == {"name", "group", "status", "detail", "fix"} for d in data)
+    assert len(data) == 21 and all(set(d) == {"name", "group", "status", "detail", "fix"} for d in data)
     assert [d["group"] for d in data].count("required") == 13
     assert {d["group"] for d in data} == {"required", "concat", "ve", "tp", "youtube", "note"}
     assert r.returncode == 1                                               # 空的家目錄：配音、轉錄一定缺
@@ -265,7 +281,7 @@ def test_hyperframes_uses_the_real_lookup(tmp_path):
 
 def test_missing_home_is_reported_not_a_traceback(tmp_path):
     rows_, r = run_env(tmp_path / "no" / "such" / "home")
-    assert "Traceback" not in r.stderr and rows_["disk"]["status"] in ("ok", "fail") and len(rows_) == 20
+    assert "Traceback" not in r.stderr and rows_["disk"]["status"] in ("ok", "fail") and len(rows_) == 21
 
 
 def test_gsap_is_a_required_item(tmp_path):

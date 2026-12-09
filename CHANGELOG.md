@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **More exact word timing (optional):** with `S2F_QWEN_ALIGN_MODEL` set (`tools/doctor/setup_voice.sh --align`),
+  subtitles, beats and the pauses at punctuation are timed by aligning the script's own words to the narration with
+  Qwen3-ForcedAligner-0.6B instead of transcribing it (`qwen_align.py`, run in the voice environment). Set but broken
+  stops instead of falling back. Existing word-timing caches are kept: `doc_align.py --retime` to re-time.
+- whisper.cpp word times are moved 0.13 s earlier (they ran late), and each line's first and last word are kept inside
+  the span `tts/lines.json` gives that line.
 - **VideoExpress tools click like a person:** since 2026-11-25 VideoExpress ignores scripted clicks on several
   controls (reference photos, Create Image, Save Image), so every VideoExpress tool now uses real mouse clicks.
   `ve_voice.py` stops at once when Voice Changer refuses a clip. Details in tools/ve-runner/NOTES.md item 12.

@@ -174,7 +174,7 @@ Windows 要開 git 的 `core.symlinks`。
 |---|---|---|---|
 | 稿 | 題目與素材 → `doc.json`（台詞與拍） | 照格式文件手寫 | AI agent 照 skill 寫 |
 | 聲音 | 台詞 → 每句音檔，再接成旁白 | Qwen3-TTS，在自己的電腦上跑 | 自己錄音 |
-| 對時 | 旁白 → `beats.json`、字幕 | whisper.cpp，在自己的電腦上跑 | Groq、ElevenLabs Scribe |
+| 對時 | 旁白 → `beats.json`、字幕 | whisper.cpp，在自己的電腦上跑 | Qwen3-ForcedAligner（本機，直接拿稿子對時，`S2F_QWEN_ALIGN_MODEL`）、Groq、ElevenLabs Scribe |
 | 畫面：程式畫面 | 拍與參數 → 每拍一支 mp4 | `skills/ve-director/doc/` 的場景引擎（27 個場景） | |
 | 畫面：素材 | 照片與影片 → 某一拍的畫面 | 附授權紀錄的照片 | VideoExpress（`tools/ve-runner/`）、自己 Colab 上的 MiniMax H3（`tools/h3/`） |
 | 主持人 | 旁白 → 主持人影片 | 不放主持人 | TalkingPhotos、MiniMax H3 |

@@ -27,6 +27,7 @@ KEYS = {
     "S2F_QWEN_TTS_MODELS": ("dir", "Qwen3-TTS model folder; unset: <S2F_QWEN_TTS_DIR>/../_models"),
     "S2F_WHISPER_CPP_MODEL": ("file", "whisper.cpp model file for transcription and word timing (ggml-large-v3-turbo.bin)"),
     "S2F_WHISPER_CLI": ("file", "whisper-cli program; unset: whisper-cli on PATH"),
+    "S2F_QWEN_ALIGN_MODEL": ("dir", "Qwen3-ForcedAligner-0.6B model folder; when set, word timing uses it instead of whisper.cpp"),
     "S2F_MLX_WHISPER_DIR": ("value", "retired 2026-11-20 (mlx-whisper): only read to say S2F_WHISPER_CPP_MODEL replaces it"),
     "S2F_HF_BIN": ("file", "HyperFrames package folder or entry point; unset: the repository's node_modules/hyperframes"),
     "S2F_CONCAT_BIN": ("file", "Concat executable; unset: the one in /Applications/Concat.app"),
