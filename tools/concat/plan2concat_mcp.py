@@ -117,13 +117,52 @@ def add_avatar(c, proj, L, lane, mid):
                                                  "start": L["avatar"].get("start", 0)})
 
 
+def near(have, key, tol=0.05):
+    """have[key] where key is a start time (or (track, start)): Concat snaps starts to frames (49.67 -> 49.667),
+    so take the nearest clip on that track within tol seconds instead of an exact float match."""
+    if key in have:
+        return have[key]
+    if isinstance(key, tuple):
+        cands = [k for k in have if k[0] == key[0]]
+        k = min(cands, key=lambda c: abs(c[1] - key[1]), default=None)
+        ok = k is not None and abs(k[1] - key[1]) <= tol
+    else:
+        k = min(have, key=lambda c: abs(c - key), default=None)
+        ok = k is not None and abs(k - key) <= tol
+    if not ok:
+        sys.exit(f"✗ no clip starts near {key} on the timeline (that lane has {len(have)} clips; nearest {k})")
+    return have[k]
+
+
+def new_tracks(c, proj, n):
+    """加 n 條軌，回傳新軌 id（上層在前）。新軌不一定排在最高 index（字幕軌可能仍在最上面），
+    所以比對加軌前後的軌道，不能直接取 index 最高的。"""
+    before = {t["id"] for t in c.tool("timeline_read", path=proj)["timeline"]["tracks"]}
+    c.tool("edit_apply", path=proj, command={"op": "batch", "commands": [{"op": "addTrack"}] * n})
+    new = [t for t in c.tool("timeline_read", path=proj)["timeline"]["tracks"] if t["id"] not in before]
+    if len(new) != n:
+        sys.exit(f"✗ added {n} tracks but found {len(new)} new ones")
+    return [t["id"] for t in new]   # timeline_read 列軌是由上往下
+
+
+def add_underlay(c, proj, path):
+    """最底層加一條軌放 path（靜音），蓋住畫面片段之間不到一格的縫。"""
+    m = probe(path)
+    c.tool("edit_apply", path=proj, command={"op": "batch", "commands": [{"op": "addMedia", "item": m}, {"op": "addTrack", "bottom": True}]})
+    tl = c.tool("timeline_read", path=proj)
+    bottom = tl["timeline"]["tracks"][-1]["id"]   # 由上往下列，最後一條是最底層
+    mid = next(x["id"] for x in tl["media"] if x["path"] == path)
+    cid = c.tool("edit_apply", path=proj, command={"op": "addClip", "mediaId": mid, "trackId": bottom, "start": 0})["createdId"]
+    c.tool("edit_apply", path=proj, command={"op": "updateClip", "clipId": cid, "patch": {"muted": True, "volume": 0.0}})
+
+
 def layer_fix(L, lane, have):
     """外框與膠囊補 offsetX（addTextClip 只收 offsetY）；膠囊淡入淡出。"""
     cmds = []
     for s in L.get("side", []):
-        cmds.append({"op": "setClipTransform", "clipId": have[(lane["plate"], round(s["start"], 3))]["id"], "offsetX": s["plate"]["offsetX"]})
+        cmds.append({"op": "setClipTransform", "clipId": near(have, (lane["plate"], round(s["start"], 3)))["id"], "offsetX": s["plate"]["offsetX"]})
     for p in L.get("pills", []):
-        cid = have[(lane["pills"], round(p["start"], 3))]["id"]
+        cid = near(have, (lane["pills"], round(p["start"], 3)))["id"]
         cmds += [{"op": "updateClip", "clipId": cid, "patch": {"fadeIn": p["fade"], "fadeOut": p["fade"]}},
                  {"op": "setClipTransform", "clipId": cid, "offsetX": p.get("offsetX", 0.0)}]
     return cmds
@@ -142,9 +181,7 @@ def add_chapters(c, proj, ch, total, fam):
     """整支片最上層的外框圖（透明 PNG，四角括號）＋章節標籤（右上角深色膠囊，換章淡入）。使用者想要
     「加一個邊框在整個影片的上層」，選了四角括號＋章節標籤（畫面不縮，全版照片照樣滿版）。
     ch：{"frame": png 絕對路徑（可省）, "tags": [{"start", "end", "text"}], "fill", "color", "size", "offsetX", "offsetY", "fade"}"""
-    c.tool("edit_apply", path=proj, command={"op": "batch", "commands": [{"op": "addTrack"}, {"op": "addTrack"}]})
-    tl = c.tool("timeline_read", path=proj)
-    top, under = [t["id"] for t in sorted(tl["timeline"]["tracks"], key=lambda t: -t["index"])[:2]]   # 標籤一條、外框一條
+    top, under = new_tracks(c, proj, 2)   # 標籤一條、外框一條
     cmds = []
     if ch.get("frame"):
         mid = c.tool("media_import", path=proj, file=ch["frame"])["createdId"]   # 靜圖：probe() 量不到長度，交給 Concat 自己匯入
@@ -160,7 +197,7 @@ def add_chapters(c, proj, ch, total, fam):
             if x["track"] == top}
     fix = []
     for t in ch["tags"]:
-        x = have[round(t["start"], 3)]["id"]
+        x = near(have, round(t["start"], 3))["id"]
         fix += [{"op": "updateClip", "clipId": x, "patch": {"fadeIn": ch["fade"], "fadeOut": ch["fade"]}},
                 {"op": "setClipTransform", "clipId": x, "offsetX": chapter_offset_x(t["text"], ch)}]
     c.tool("edit_apply", path=proj, command={"op": "batch", "commands": fix})
@@ -179,8 +216,7 @@ def add_photo_credits(c, proj, rows, fam, fpath):
     """照片拍的署名小字（photo_credits.load 的結果）：自己一條最上層的軌，章節標籤（offsetY -0.425）下面、靠右。"""
     if not rows:   # 這集沒有照片拍：不加空軌
         return
-    c.tool("edit_apply", path=proj, command={"op": "addTrack"})
-    top = max(c.tool("timeline_read", path=proj)["timeline"]["tracks"], key=lambda t: t["index"])["id"]
+    top = new_tracks(c, proj, 1)[0]
     c.tool("edit_apply", path=proj, command={"op": "batch", "commands": [
         {"op": "addTextClip", "trackId": top, "start": r["start"], "duration": r["dur"], "offsetY": CREDIT["offsetY"],
          "style": {"content": r["text"], "fontFamily": fam, "fontWeight": 400, "fontSize": CREDIT["size"], "color": CREDIT["color"],
@@ -188,7 +224,7 @@ def add_photo_credits(c, proj, rows, fam, fpath):
                    "backgroundPaddingY": CREDIT["padY"], "shadow": False}} for r in rows]})
     have = {round(x["start"], 3): x for x in c.tool("timeline_read", path=proj)["timeline"]["clips"] if x["track"] == top}
     c.tool("edit_apply", path=proj, command={"op": "batch", "commands": [
-        {"op": "setClipTransform", "clipId": have[round(r["start"], 3)]["id"],
+        {"op": "setClipTransform", "clipId": near(have, round(r["start"], 3))["id"],
          "offsetX": credit_offset_x(text_px(r["text"], CREDIT["size"], fpath))} for r in rows]})
 
 
@@ -229,8 +265,7 @@ def add_en(c, proj, en, fam, plan):
     """英文字幕（中文旁白、中英字幕）：中文字幕下面一條，一句中文一句英文，同一句的時間；
     底色跟中文字幕一樣。en：{"cues": [{"start", "end", "text"}], "size", "offsetY"}（doc_cut en_subs 算好）。"""
     seg = next((s for t in plan["tracks"] if t["type"] == "text" for s in t["segs"] if s.get("bg")), None)
-    c.tool("edit_apply", path=proj, command={"op": "addTrack"})
-    top = max(c.tool("timeline_read", path=proj)["timeline"]["tracks"], key=lambda t: t["index"])["id"]
+    top = new_tracks(c, proj, 1)[0]
     style = {"fontFamily": fam, "fontWeight": 400, "fontSize": en["size"], "color": en.get("color", "#ffffff"), "shadow": False,
              "align": "center", "lineHeight": 1.2}
     if seg and not en.get("shared"):
@@ -305,6 +340,9 @@ def main():
                                              "through Concat's MCP server (concat --mcp, stdio): no window, no token.")
     ap.add_argument("plan"); ap.add_argument("location"); ap.add_argument("name")
     ap.add_argument("--font", required=True, help="family=path")
+    ap.add_argument("--underlay", help="畫面底墊：一支與成片等長的影片（不要用燒了字幕的基準成片 output.mp4，縫裡會疊出兩層字幕；用畫面片段直接接起來的："
+                                       "ffmpeg -f concat -safe 0 -i cut_<theme>/.segments/list.txt -an -r 30 underlay_nosubs.mp4），靜音放在最底層。"
+                                       "24fps 片段比計畫短 1ms 左右時接縫會漏一格黑，底墊讓那一格顯示同一個畫面")
     ap.add_argument("--voice-enhance", type=float, default=0, help="add Enhance Voice to narration clips (0–100, 0 = off)")
     ap.add_argument("--voice-match", default=r"^\d+_", help="which audio clips count as narration (file name regex)")
     ap.add_argument("--bgm-gain-db", type=float, default=0, help="extra gain in dB for music clips")
@@ -341,8 +379,9 @@ def main():
           [{"op": "addTrack", "bottom": True} for _ in range(max(0, len(plan["tracks"]) + n_layer - 4))])
     tl = c.tool("timeline_read", path=proj)
     mid = {m["path"]: m["id"] for m in tl["media"]}
-    # index 0 是最下面那條（加 bottom 軌會拿到 0；2026-10-21 實測字幕被影片蓋住）→ 由大到小＝由上往下
-    lanes = [t["id"] for t in sorted(tl["timeline"]["tracks"], key=lambda t: -t["index"])]
+    # timeline_read 的 tracks 照文件是「由上往下」列。不要用 index 排：2026-10-21 實測 index 0 在最下面，
+    # Concat 0.2.13（2026-12-10 實測）變成 index 0 在最上面，照 index 排會把字幕放到影片底下被蓋住
+    lanes = [t["id"] for t in tl["timeline"]["tracks"]]
     # 字幕軌放最上面，其次是疊加層（--layers），其餘照草稿順序往下排
     order = sorted(range(len(plan["tracks"])), key=lambda i: plan["tracks"][i]["type"] != "text")
     n_text = sum(plan["tracks"][i]["type"] == "text" for i in order)
@@ -380,7 +419,7 @@ def main():
         for s in t["segs"]:
             if "text" in s:
                 continue
-            x = have[(lane_of[i], s["start"])]
+            x = near(have, (lane_of[i], round(s["start"], 3)))
             d = x["duration"]
             if s["src"] > 0:                                # 素材不從頭用：先修片頭（畫面不滑動，長度跟著少）
                 fix.append({"op": "trimClip", "clipId": x["id"], "edge": "start", "delta": s["src"]})
@@ -415,6 +454,8 @@ def main():
         from photo_credits import load as photo_rows
         cf = (L["font"]["family"], L["font"]["path"]) if L.get("font") else (fam, fpath)
         add_photo_credits(c, proj, photo_rows(a.photo_credits), *cf)
+    if a.underlay:
+        add_underlay(c, proj, a.underlay)
     c.tool("project_save", path=proj)
     tl = c.tool("timeline_read", path=proj)
     if a.export:
@@ -431,7 +472,7 @@ def main():
             return path
         plan_dir = os.path.dirname(os.path.abspath(a.plan))
         ep = a.ep or (os.path.dirname(plan_dir) if os.path.exists(os.path.join(os.path.dirname(plan_dir), "doc.json")) else plan_dir)
-        inputs = [a.plan, *(m["path"] for m in plan["media"]), *(m["path"] for m in layer_media)] + \
+        inputs = [a.plan, *(m["path"] for m in plan["media"]), *(m["path"] for m in layer_media)] + ([a.underlay] if a.underlay else []) + \
                  [os.path.join(ep, f) for f in ("beats.json", "tts/voice.wav", "sfx/sfx_bed.wav", "score_bgm.wav")] + \
                  ([a.layers] if a.layers else []) + [os.path.abspath(fpath)]
         try:   # 有顆粒的片在 loudnorm 那一步才重編碼（那裡帶 crf），Concat 這一步照預設匯出，免得壓兩次
